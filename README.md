@@ -25,7 +25,7 @@ write_file
 get_time
 ```
 
-All file paths are restricted to the configured workspace.
+All file paths are restricted to the configured workspace.\n\nun_command runs with the workspace as cwd, defaults to a 30s timeout,\nand can be disabled in Settings.
 
 ## Run
 
@@ -51,7 +51,7 @@ Fields:
 DEEPSEEK_API_KEY
 DEEPSEEK_MODEL
 DEEPSEEK_BASE_URL
-THREE_FORGE_AGENT_WORKSPACE
+THREE_FORGE_AGENT_WORKSPACE\nAGENT_ALLOW_COMMANDS=true
 ```
 
 You can also edit these in the in-app settings panel.

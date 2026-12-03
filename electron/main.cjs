@@ -2,12 +2,14 @@ const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
+const { spawn } = require("node:child_process");
 
 const CONFIG_HEADER = `# ThreeForge Agent local config
 # Keep this file private. Do not commit it.
 DEEPSEEK_API_KEY=
 DEEPSEEK_MODEL=deepseek-chat
 DEEPSEEK_BASE_URL=https://api.deepseek.com
+AGENT_ALLOW_COMMANDS=true
 `;
 
 let mainWindow = null;
@@ -55,6 +57,7 @@ function readConfig() {
     apiKey: values.DEEPSEEK_API_KEY || process.env.DEEPSEEK_API_KEY || "",
     model: values.DEEPSEEK_MODEL || "deepseek-chat",
     baseURL: values.DEEPSEEK_BASE_URL || "https://api.deepseek.com",
+    allowCommands: values.AGENT_ALLOW_COMMANDS !== "false",
     workspace,
     configPath: file,
   };
@@ -68,6 +71,7 @@ function writeConfig(next) {
     `DEEPSEEK_API_KEY=${merged.apiKey || ""}`,
     `DEEPSEEK_MODEL=${merged.model || "deepseek-chat"}`,
     `DEEPSEEK_BASE_URL=${merged.baseURL || "https://api.deepseek.com"}`,
+    `AGENT_ALLOW_COMMANDS=${merged.allowCommands !== false}`,
     `THREE_FORGE_AGENT_WORKSPACE=${merged.workspace || defaultWorkspace()}`,
     "",
   ];
@@ -83,6 +87,7 @@ function status() {
     model: config.model,
     baseURL: config.baseURL,
     workspace: config.workspace,
+    allowCommands: config.allowCommands,
     configPath: config.configPath,
   };
 }
@@ -165,7 +170,57 @@ const TOOLS = [
       parameters: { type: "object", properties: {} },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "run_command",
+      description:
+        "Run a shell command with the workspace as working directory. Returns exit code, stdout and stderr. Use for git/npm/build commands. Timeout defaults to 30 seconds.",
+      parameters: {
+        type: "object",
+        properties: {
+          command: { type: "string", description: "Command line to run" },
+          cwd: { type: "string", description: "Workspace-relative working directory, default ." },
+          timeoutMs: { type: "number", description: "Timeout in milliseconds, max 120000" },
+        },
+        required: ["command"],
+      },
+    },
+  },
 ];
+
+function runCommand(command, cwd, timeoutMs) {
+  return new Promise((resolve) => {
+    const child = spawn(command, {
+      cwd,
+      shell: true,
+      windowsHide: true,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "" },
+    });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const limit = 120000;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, timeoutMs);
+    child.stdout?.on("data", (chunk) => {
+      if (stdout.length < limit) stdout += chunk.toString();
+    });
+    child.stderr?.on("data", (chunk) => {
+      if (stderr.length < limit) stderr += chunk.toString();
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      resolve({ code: -1, stdout, stderr: String(error), timedOut });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? -1, stdout, stderr, timedOut });
+    });
+  });
+}
 
 async function executeTool(name, args, workspace) {
   if (name === "list_files") {
@@ -194,6 +249,13 @@ async function executeTool(name, args, workspace) {
   if (name === "get_time") {
     return { iso: new Date().toISOString(), local: new Date().toString() };
   }
+  if (name === "run_command") {
+    if (typeof args.command !== "string" || !args.command.trim()) throw new Error("command required");
+    const cwd = resolveInside(workspace, args.cwd || ".");
+    const requested = Number(args.timeoutMs);
+    const timeoutMs = Number.isFinite(requested) ? Math.min(120000, Math.max(1000, requested)) : 30000;
+    return runCommand(args.command, cwd, timeoutMs);
+  }
   throw new Error(`unknown tool: ${name}`);
 }
 
@@ -205,6 +267,9 @@ async function runAgent(prompt) {
   agentRunning = true;
   const messages = [...loadHistory(), { role: "user", content: prompt }];
   const executions = [];
+  const availableTools = config.allowCommands
+    ? TOOLS
+    : TOOLS.filter((tool) => tool.function?.name !== "run_command");
   try {
     for (let step = 0; step < 6; step += 1) {
       const response = await fetch(`${config.baseURL.replace(/\/$/, "")}/chat/completions`, {
@@ -216,7 +281,7 @@ async function runAgent(prompt) {
         body: JSON.stringify({
           model: config.model,
           messages,
-          tools: TOOLS,
+          tools: availableTools,
           tool_choice: "auto",
           temperature: 0.3,
         }),

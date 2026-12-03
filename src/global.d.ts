@@ -3,6 +3,7 @@ export interface AgentStatus {
   model: string;
   baseURL: string;
   workspace: string;
+  allowCommands: boolean;
   configPath: string;
 }
 
@@ -11,6 +12,7 @@ export interface AgentConfigInput {
   model: string;
   baseURL: string;
   workspace: string;
+  allowCommands: boolean;
 }
 
 export interface AgentMessage {

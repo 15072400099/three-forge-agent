@@ -9,7 +9,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [draft, setDraft] = useState<AgentConfigInput>({ apiKey: "", model: "", baseURL: "", workspace: "" });
+  const [draft, setDraft] = useState<AgentConfigInput>({ apiKey: "", model: "", baseURL: "", workspace: "", allowCommands: true });
   const messagesRef = useRef<HTMLDivElement | null>(null);
 
   const refreshStatus = useCallback(async () => {
@@ -21,6 +21,7 @@ export function App() {
       model: next.model,
       baseURL: next.baseURL,
       workspace: next.workspace,
+      allowCommands: next.allowCommands,
     });
   }, [bridge]);
 
@@ -134,6 +135,14 @@ export function App() {
           <label>
             Workspace
             <input value={draft.workspace} onChange={(event) => setDraft({ ...draft, workspace: event.target.value })} />
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={draft.allowCommands}
+              onChange={(event) => setDraft({ ...draft, allowCommands: event.target.checked })}
+            />
+            允许 run_command
           </label>
           <div className="settings-actions">
             <button type="button" className="primary" onClick={() => void saveSettings()}>保存</button>

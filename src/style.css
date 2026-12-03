@@ -127,3 +127,10 @@ button.primary { background: #1d6f68; border-color: #45d4c4; }
   .settings { grid-template-columns: 1fr; }
   .topbar { flex-direction: column; }
 }
+
+.check {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px !important;
+}
+.check input { width: auto; accent-color: #45d4c4; }
